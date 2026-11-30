@@ -4,7 +4,7 @@
 
 import RecipeRepository from './repositories/RecipeRepository.js';
 import { renderRecipeCard } from './components/RecipeCard.js';
-import { getRecipeId, collectIngredientsGroupedByRecipe, searchRecipesWithHighlighting, generateFilenameFromRecipeName } from './utils/recipeUtils.js';
+import { getRecipeId, collectIngredientsGroupedByRecipe, searchRecipesWithHighlighting } from './utils/recipeUtils.js';
 import { recipeUI } from './components/RecipeUI.js';
 import { editorMode, initializeWorkerSession, signInToWorker, workerRecipeAdapter, publicWorkerRecipeAdapter } from './services/workerEditor.js';
 import { ingredientsExportService } from './services/ingredientsExport.js';
@@ -13,6 +13,7 @@ import { handleFullscreenNavigation, initializeFullscreenFromUrl } from './servi
 import { skeletonCardService } from './services/skeletonCardService.js';
 
 let workerSession = null;
+let catalogRequest = 0;
 
 // Application state
 const state = {
@@ -75,19 +76,7 @@ async function initializeApp() {
   // Initialize RecipeRepository
   try {
     workerSession = await initializeWorkerSession();
-    state.repository = new RecipeRepository({
-      syncStrategy: 'immediate',
-      cacheExpiry: 5 * 60 * 1000, // 5 minutes
-      enableOptimisticUpdates: true,
-      maxRetries: editorMode ? 1 : 3,
-      optimisticUpdates: !editorMode,
-      retryDelay: 1000
-    });
-    
-    state.repository.setAdapter(editorMode ? workerRecipeAdapter : publicWorkerRecipeAdapter);
-    
-    // Set up repository event handlers
-    setupRepositoryEventHandlers();
+    state.repository = new RecipeRepository(editorMode ? workerRecipeAdapter : publicWorkerRecipeAdapter);
     updateAuthStatus();
     
     console.log('✅ RecipeRepository initialized');
@@ -119,22 +108,14 @@ async function initializeApp() {
       skeletonCardService.showSkeletons(state.recipeListElement, estimatedCount);
     }
     
-    state.recipes = await state.repository.getAll();
-    
-    // Sort recipes with most recently modified first
-    sortRecipesByDate(state.recipes);
-    
-    state.filteredRecipes = state.recipes.map(recipe => ({ 
-      recipe, 
-      matches: { name: [], tags: [], ingredients: [] }, 
-      shouldExpand: false 
-    })); // Initialize filtered recipes with no highlighting
+    const recipes = await state.repository.getAll();
     
     // Hide skeletons and render real recipes
     if (state.recipeListElement) {
       skeletonCardService.hideSkeletons(state.recipeListElement);
     }
-    renderRecipes(state.filteredRecipes);
+    state.recipes = sortRecipesByDate(recipes);
+    performSearch(state.currentSearchQuery);
     console.log(`✅ Loaded and rendered ${state.recipes.length} recipes`);
   } catch (error) {
     console.error('❌ Failed to load recipes:', error);
@@ -148,9 +129,8 @@ async function initializeApp() {
 
   // Initialize Recipe UI
   try {
-    // Share the repository instance with RecipeUI
-    recipeUI.repository = state.repository;
-    await recipeUI.initialize();
+    await recipeUI.initialize(state.repository, refreshRecipeList);
+    recipeUI.updateTagSuggestions(state.recipes);
     console.log('✅ RecipeUI initialized');
   } catch (error) {
     console.error('❌ Failed to initialize RecipeUI:', error);
@@ -198,52 +178,11 @@ async function initializeApp() {
   
   // Initialize deeplink functionality
   console.log('🔗 Setting up deeplink navigation...');
-  handleFullscreenNavigation(async (normalizedId) => {
-    // Find recipe by normalized ID - need to match against all recipes
-    const recipes = await state.repository.getAll();
-    return recipes.find(recipe => {
-      const recipeId = recipe.metadata?.id || recipe.id || generateFilenameFromRecipeName(recipe.name).replace('.json', '');
-      return recipeId === normalizedId;
-    });
-  });
-  await initializeFullscreenFromUrl(async (normalizedId) => {
-    // Find recipe by normalized ID - need to match against all recipes
-    console.log('🔍 DEEPLINK: Looking up recipe with normalized ID:', normalizedId);
-    const recipes = await state.repository.getAll();
-    
-    const foundRecipe = recipes.find(recipe => {
-      const recipeId = recipe.metadata?.id || recipe.id || generateFilenameFromRecipeName(recipe.name).replace('.json', '');
-      return recipeId === normalizedId;
-    });
-    
-    console.log('📖 DEEPLINK: Found recipe:', foundRecipe ? foundRecipe.name : 'NOT FOUND');
-    return foundRecipe;
-  });
+  const findRecipe = id => state.recipes.find(recipe => getRecipeId(recipe) === id);
+  handleFullscreenNavigation(findRecipe);
+  await initializeFullscreenFromUrl(findRecipe);
   
   console.log('✅ Main application initialized successfully');
-}
-
-/**
- * Set up event listeners for repository events
- */
-function setupRepositoryEventHandlers() {
-  // Listen for cache updates to refresh the display
-  state.repository.on('cacheUpdated', () => {
-    console.log('🔄 Repository cache updated, refreshing display...');
-    refreshRecipesFromCache();
-  });
-
-  // Listen for recipes updates to refresh the display
-  state.repository.on('recipesUpdated', () => {
-    console.log('🔄 Repository recipes updated, refreshing display...');
-    refreshRecipesFromCache();
-  });
-
-    // Listen for operation success to update the display
-  state.repository.on('operationSuccess', (event) => {
-    console.log('✅ Repository operation success:', event);
-    refreshRecipesFromCache();
-  });
 }
 
 /**
@@ -362,30 +301,18 @@ function setupLanguageSwitcher() {
   });
 }
 
-/**
- * Refresh recipes display from repository cache
- */
-async function refreshRecipesFromCache() {
+async function refreshRecipeList() {
+  const request = ++catalogRequest;
   try {
-    // Get current recipes from repository (may use cache)
-    state.recipes = await state.repository.getAll();
-    
-    // Sort recipes with most recently modified first
-    sortRecipesByDate(state.recipes);
-    
-    // Re-apply current search if any
-    if (state.currentSearchQuery) {
-      performSearch(state.currentSearchQuery);
-    } else {
-      state.filteredRecipes = state.recipes.map(recipe => ({ 
-        recipe, 
-        matches: { name: [], tags: [], ingredients: [] }, 
-        shouldExpand: false 
-      }));
-      renderRecipes(state.filteredRecipes);
-    }
+    const recipes = await state.repository.getAll();
+    if (request !== catalogRequest) return;
+    state.recipes = sortRecipesByDate(recipes);
+    recipeUI.updateTagSuggestions(state.recipes);
+    performSearch(state.currentSearchQuery);
   } catch (error) {
-    console.error('❌ Failed to refresh recipes from cache:', error);
+    if (request === catalogRequest) {
+      recipeUI.showErrorMessage(t('recipes.loadingErrorMessage', { error: error.message }));
+    }
   }
 }
 
@@ -483,11 +410,10 @@ async function toggleFavorite(recipe) {
       ...recipe,
       metadata: { ...recipe.metadata, favorite: recipe.metadata?.favorite !== true }
     });
-    await recipeUI.refreshWorkerRecipes();
   } catch (error) {
     recipeUI.showErrorMessage(t('operations.updateFailed', { error: error.message }));
-    await recipeUI.refreshWorkerRecipes();
   }
+  await refreshRecipeList();
 }
 
 // Make recipeUI available globally for template click handlers

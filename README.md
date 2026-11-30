@@ -10,7 +10,6 @@ A recipe management web application with iOS Shortcuts integration, built with v
 - **Search**: Filter recipes by name, tags, and ingredients with highlighting
 - **Internationalization**: Czech and English language support
 - **Drag & Drop**: Reorder recipe steps in the editor
-- **Caching**: 5-minute client-side caching for faster loading
 - **Authentication**: Cloudflare Access protects editing
 
 ## Architecture
@@ -19,8 +18,7 @@ Three-layer architecture:
 
 1. **RecipeRepository** (`src/repositories/RecipeRepository.js`)
    - Recipe CRUD operations
-   - Client-side caching (5 minute expiry)
-   - Event emission for UI updates
+   - Loads the current catalog from the Worker on each request
 
 2. **Cloudflare Worker** (`worker/index.js`)
    - Public recipe catalog and protected editing API
@@ -76,19 +74,11 @@ npm run lint:fix      # Fix style issues
 
 **RecipeRepository:**
 ```javascript
-const repo = new RecipeRepository();
+const repo = new RecipeRepository(workerRecipeAdapter);
 const recipes = await repo.getAll();
-const recipe = await repo.get('recipe-id');
 await repo.create(recipeData);
 await repo.update('recipe-id', recipeData);
-await repo.delete('recipe-id');
-```
-
-**Events:**
-```javascript
-repo.on('recipesUpdated', (recipes) => {
-  // Handle recipe list changes
-});
+await repo.delete('recipe-id', { revision });
 ```
 
 ## Testing
@@ -96,15 +86,10 @@ repo.on('recipesUpdated', (recipes) => {
 The test suite covers:
 - Unit tests for utilities and services
 - Integration tests for component interactions
-- Repository caching and event system
+- Catalog refresh after recipe changes
 - Form validation and error handling
 
 ## Development Features
-
-**Caching:**
-- 5-minute client-side cache
-- Automatic cache invalidation
-- Debug tools: `recipeUI.showCacheStatus()`
 
 **Internationalization:**
 - Language files in `src/i18n/locales/`

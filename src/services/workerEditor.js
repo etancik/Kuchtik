@@ -59,25 +59,17 @@ function save(method, path, payload) {
 }
 
 export const workerRecipeAdapter = {
-  getFileList: () => editorRequest('recipes'),
-  getFile: filename => editorRequest('recipes/' + encodeURIComponent(filename)),
   getAllFiles: () => editorRequest('catalog'),
-  async checkFileExists(filename) {
-    return (await this.getFileList()).includes(filename);
-  },
-  createFile: (_filename, recipe) => save('POST', 'recipes', { recipe }),
+  createFile: recipe => save('POST', 'recipes', { recipe }),
   updateFile: (filename, recipe) => save('PUT', 'recipes/' + encodeURIComponent(filename),
     { recipe, revision: recipe.metadata?.sha }),
   deleteFile: (filename, revision) => save('DELETE', 'recipes/' + encodeURIComponent(filename), { revision }),
 };
 
-async function fetchPublicRecipes(path = '') {
-  const response = await fetch('/api/recipes' + path);
-  if (!response.ok) throw new Error('Unable to load recipes.');
-  return response.json();
-}
-
 export const publicWorkerRecipeAdapter = {
-  getAllFiles: () => fetchPublicRecipes(),
-  getFile: filename => fetchPublicRecipes('/' + encodeURIComponent(filename)),
+  async getAllFiles() {
+    const response = await fetch('/api/recipes');
+    if (!response.ok) throw new Error('Unable to load recipes.');
+    return response.json();
+  },
 };

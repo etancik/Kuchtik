@@ -3,7 +3,7 @@
  */
 
 import { t } from '../i18n/i18n.js';
-import { escapeHtml, generateFilenameFromRecipeName } from '../utils/recipeUtils.js';
+import { escapeHtml, getRecipeId } from '../utils/recipeUtils.js';
 import { templateLoader } from '../utils/templateLoader.js';
 import { editorMode } from './workerEditor.js';
 
@@ -199,8 +199,7 @@ export async function showFullscreenRecipe(recipe, updateUrl = true) {
 
   // Update URL if requested
   if (updateUrl) {
-    const recipeId = recipe.metadata?.id || recipe.id || generateFilenameFromRecipeName(recipe.name).replace('.json', '');
-    updateUrlForFullscreen(recipeId);
+    updateUrlForFullscreen(getRecipeId(recipe));
   }
 
   // Request wake lock for fullscreen mode (non-blocking)
@@ -241,14 +240,18 @@ export async function showFullscreenRecipe(recipe, updateUrl = true) {
 
     if (deleteBtn) {
       deleteBtn.addEventListener('click', async () => {
-        // Import and use RecipeUI dynamically
+        deleteBtn.disabled = true;
         try {
           const { recipeUI } = await import('../components/RecipeUI.js');
-          const recipeId = recipe.metadata?.id || recipe.name;
-          const recipeName = recipe.name;
-          recipeUI.showDeleteConfirmation(recipeId, recipeName, recipe.metadata?.sha);
+          const deleted = await recipeUI.showDeleteConfirmation(getRecipeId(recipe), recipe.name, recipe.metadata?.sha);
+          if (deleted && currentModal?.modal === modal) {
+            if (!updateUrl) removeFullscreenFromUrl();
+            modal.hide();
+          }
         } catch (error) {
-          console.error('Failed to load RecipeUI:', error);
+          console.error('Failed to delete recipe:', error);
+        } finally {
+          deleteBtn.disabled = false;
         }
       });
     }
