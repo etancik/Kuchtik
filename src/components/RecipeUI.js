@@ -6,22 +6,23 @@
 import { templateLoader } from '../utils/templateLoader.js';
 import { escapeHtml, getRecipeId } from '../utils/recipeUtils.js';
 import { t } from '../i18n/i18n.js';
-import { editorMode } from '../services/workerEditor.js';
 
 class RecipeUI {
   constructor() {
     this.isEditing = false;
     this.editingRecipe = null;
     this.modal = null;
-    this.repository = null;
+    this.recipeApi = null;
     this.draggedElement = null; // Track currently dragged element
   }
 
   /**
    * Initialize the recipe UI
    */
-  async initialize() {
-    console.log('🚀 Initializing RecipeUI with RecipeRepository...');
+  async initialize(recipeApi, refreshRecipeList) {
+    this.recipeApi = recipeApi;
+    this.refreshRecipeList = refreshRecipeList;
+    console.log('🚀 Initializing RecipeUI...');
     try {
       // Load and inject the modal template
       console.log('📄 Loading modal template...');
@@ -116,7 +117,7 @@ class RecipeUI {
       // Setup edit button handlers
       this.setupEditHandlers();
       
-      console.log('✅ RecipeUI initialized successfully with RecipeRepository');
+      console.log('✅ RecipeUI initialized successfully');
     } catch (error) {
       console.error('❌ Failed to initialize RecipeUI:', error);
       throw error;
@@ -177,9 +178,6 @@ class RecipeUI {
     
     // Update modal translations
     this.updateModalTranslations();
-    
-    // Load tag suggestions
-    this.loadTagSuggestions();
   }
 
   /**
@@ -208,9 +206,6 @@ class RecipeUI {
     
     // Update modal translations
     this.updateModalTranslations();
-    
-    // Load tag suggestions
-    this.loadTagSuggestions();
   }
 
   /**
@@ -223,10 +218,8 @@ class RecipeUI {
     
     const confirmed = confirm(t('confirmations.deleteRecipeMessage', { recipeName }));
     
-    if (confirmed) {
-      if (revision) await this.handleDeleteRecipe(recipeId, revision);
-      else await this.handleDeleteRecipe(recipeId);
-    }
+    if (!confirmed) return false;
+    return this.handleDeleteRecipe(recipeId, revision);
   }
 
   /**
@@ -237,36 +230,29 @@ class RecipeUI {
     try {
       console.log('🗑️ Deleting recipe:', recipeId);
       
-      // Delete the recipe using repository (optimistic updates handled automatically)
-      if (revision) await this.repository.delete(recipeId, { revision });
-      else await this.repository.delete(recipeId);
-      await this.refreshWorkerRecipes();
-      
+      await this.recipeApi.delete(recipeId, { revision });
     } catch (error) {
       console.error('❌ Failed to delete recipe:', error);
       this.showErrorMessage(t('operations.deleteFailed', { error: error.message }));
+      return false;
     }
+    await this.refreshRecipeList();
+    return true;
   }
 
   async toggleArchive(recipe) {
     const archived = recipe.metadata?.archived !== true;
     try {
-      await this.repository.update(getRecipeId(recipe), {
+      await this.recipeApi.update(getRecipeId(recipe), {
         ...recipe,
         metadata: { ...recipe.metadata, archived }
       });
-      await this.refreshWorkerRecipes();
+      await this.refreshRecipeList();
       return true;
     } catch (error) {
       this.showErrorMessage(t('operations.updateFailed', { error: error.message }));
-      await this.refreshWorkerRecipes();
+      await this.refreshRecipeList();
       return false;
-    }
-  }
-
-  async refreshWorkerRecipes() {
-    if (editorMode) {
-      await this.repository.getAll({ forceRefresh: true }).catch(error => console.error(error));
     }
   }
 
@@ -292,25 +278,15 @@ class RecipeUI {
         console.log('📄 Updated data:', formData);
         
         // Update the recipe using the original recipe ID, not the current name
-        const recipeId = this.editingRecipe.metadata?.id || this.editingRecipe.id;
-        await this.repository.update(recipeId, formData);
-        await this.refreshWorkerRecipes();
-        
-        // Close modal
-        this.modal.hide();
-        
+        await this.recipeApi.update(getRecipeId(this.editingRecipe), formData);
       } else {
         console.log(t('operations.creating'));
         console.log('📄 Recipe data:', formData);
         
-        // Create the recipe using repository (optimistic updates handled automatically)
-        await this.repository.create(formData);
-        await this.refreshWorkerRecipes();
-        
-        // Close modal
-        this.modal.hide();
+        await this.recipeApi.create(formData);
       }
-      
+      await this.refreshRecipeList();
+      this.modal.hide();
     } catch (error) {
       console.error('❌ Failed to process recipe:', error);
       this.showErrorMessage(t(this.isEditing ? 'operations.updateFailed' : 'operations.createFailed', { error: error.message }));
@@ -412,22 +388,6 @@ class RecipeUI {
 
     recipeData.metadata.archived = document.getElementById('recipe-archived')?.checked === true;
     return recipeData;
-  }
-
-  /**
-   * Get repository cache status
-   * @returns {Object} Cache status information
-   */
-  getCacheStatus() {
-    return this.repository.getCacheMetadata();
-  }
-
-  /**
-   * Clear repository cache
-   */
-  clearCache() {
-    this.repository.clearCache();
-    console.log('🗑️ Repository cache cleared');
   }
 
   /**
@@ -941,36 +901,25 @@ class RecipeUI {
   }
 
   /**
-   * Load tag suggestions from existing recipes
+   * Update tag suggestions from the displayed catalog
    */
-  async loadTagSuggestions() {
-    try {
-      const recipes = await this.repository.getAll();
-      const allTags = new Set();
-      
-      // Collect all tags from all recipes
-      recipes.forEach(recipe => {
-        if (recipe.tags && Array.isArray(recipe.tags)) {
-          recipe.tags.forEach(tag => {
-            if (tag && typeof tag === 'string') {
-              allTags.add(tag.trim().toLowerCase());
-            }
-          });
-        }
-      });
-      
-      // Update datalist with unique tags
-      const datalist = document.getElementById('tags-datalist');
-      if (datalist) {
-        datalist.innerHTML = '';
-        [...allTags].sort().forEach(tag => {
-          const option = document.createElement('option');
-          option.value = tag;
-          datalist.appendChild(option);
-        });
+  updateTagSuggestions(recipes) {
+    const datalist = document.getElementById('tags-datalist');
+    if (!datalist) return;
+
+    const tags = new Set();
+    for (const recipe of recipes) {
+      if (!Array.isArray(recipe.tags)) continue;
+      for (const tag of recipe.tags) {
+        if (typeof tag === 'string' && tag.trim()) tags.add(tag.trim().toLowerCase());
       }
-    } catch (error) {
-      console.error('Failed to load tag suggestions:', error);
+    }
+
+    datalist.replaceChildren();
+    for (const tag of [...tags].sort()) {
+      const option = document.createElement('option');
+      option.value = tag;
+      datalist.appendChild(option);
     }
   }
 
@@ -1102,5 +1051,5 @@ class RecipeUI {
   }
 }
 
-// Create and export singleton instance (will be initialized with repository from main.js)
+// Create the shared recipe editor instance.
 export const recipeUI = new RecipeUI();

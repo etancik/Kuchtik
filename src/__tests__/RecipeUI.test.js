@@ -1,16 +1,14 @@
 /**
- * Unit tests for RecipeUI component with RecipeRepository integration
+ * Unit tests for RecipeUI component with the recipe API
  */
 
 import { jest } from '@jest/globals';
 
-// Mock RecipeRepository
-const mockRepository = {
+// Mock the recipe API
+const mockRecipeApi = {
   delete: jest.fn(),
   update: jest.fn(),
-  create: jest.fn(),
-  getAll: jest.fn(),
-  get: jest.fn()
+  create: jest.fn()
 };
 
 // Mock template loader
@@ -56,41 +54,44 @@ global.document = {
 // Import the singleton instance after mocking
 const { recipeUI } = await import('../components/RecipeUI.js');
 
-describe('RecipeUI Repository Integration Tests', () => {
+describe('RecipeUI API Integration Tests', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    // Mock the repository property
-    recipeUI.repository = mockRepository;
+    // Inject the recipe API mock
+    recipeUI.recipeApi = mockRecipeApi;
+    recipeUI.refreshRecipeList = jest.fn().mockResolvedValue();
     // Mock DOM methods
     global.alert = jest.fn();
     global.confirm = jest.fn();
   });
 
-  describe('Repository Integration', () => {
-    test('should delete recipe through repository', async () => {
-      mockRepository.delete.mockResolvedValue({ success: true });
+  describe('Recipe API', () => {
+    test('should delete recipe through the recipe API', async () => {
+      mockRecipeApi.delete.mockResolvedValue({ success: true });
       recipeUI.showErrorMessage = jest.fn();
 
-      await recipeUI.handleDeleteRecipe('test-recipe');
+      await expect(recipeUI.handleDeleteRecipe('test-recipe', 'revision')).resolves.toBe(true);
 
-      expect(mockRepository.delete).toHaveBeenCalledWith('test-recipe');
+      expect(mockRecipeApi.delete).toHaveBeenCalledWith('test-recipe', { revision: 'revision' });
+      expect(recipeUI.refreshRecipeList).toHaveBeenCalledTimes(1);
       expect(recipeUI.showErrorMessage).not.toHaveBeenCalled();
     });
 
     test('should handle delete errors gracefully', async () => {
       const errorMessage = 'Network error';
-      mockRepository.delete.mockRejectedValue(new Error(errorMessage));
+      mockRecipeApi.delete.mockRejectedValue(new Error(errorMessage));
       recipeUI.showErrorMessage = jest.fn();
 
-      await recipeUI.handleDeleteRecipe('test-recipe');
+      await expect(recipeUI.handleDeleteRecipe('test-recipe', 'revision')).resolves.toBe(false);
 
-      expect(mockRepository.delete).toHaveBeenCalledWith('test-recipe');
+      expect(mockRecipeApi.delete).toHaveBeenCalledWith('test-recipe', { revision: 'revision' });
+      expect(recipeUI.refreshRecipeList).not.toHaveBeenCalled();
       expect(recipeUI.showErrorMessage).toHaveBeenCalledWith(`Failed to delete recipe: ${errorMessage}`);
     });
 
-    test('should update recipe through repository when editing', async () => {
+    test('should update recipe through the recipe API when editing', async () => {
       const testRecipe = { name: 'Test Recipe', ingredients: ['ingredient1'] };
-      mockRepository.update.mockResolvedValue({ success: true });
+      mockRecipeApi.update.mockResolvedValue({ success: true });
       recipeUI.editingRecipe = { id: 'original-name', name: 'original-name' }; // Include id field
       recipeUI.isEditing = true;
       recipeUI.modal = { hide: jest.fn() };
@@ -105,13 +106,13 @@ describe('RecipeUI Repository Integration Tests', () => {
 
       await recipeUI.handleFormSubmit(mockEvent);
 
-      expect(mockRepository.update).toHaveBeenCalledWith('original-name', testRecipe);
+      expect(mockRecipeApi.update).toHaveBeenCalledWith('original-name', testRecipe);
       expect(recipeUI.modal.hide).toHaveBeenCalled();
     });
 
-    test('should create recipe through repository when not editing', async () => {
+    test('should create recipe through the recipe API when not editing', async () => {
       const testRecipe = { name: 'New Recipe', ingredients: ['ingredient1'] };
-      mockRepository.create.mockResolvedValue({ success: true });
+      mockRecipeApi.create.mockResolvedValue({ success: true });
       recipeUI.isEditing = false;
       recipeUI.modal = { hide: jest.fn() };
       recipeUI.collectFormData = jest.fn().mockReturnValue(testRecipe);
@@ -125,7 +126,7 @@ describe('RecipeUI Repository Integration Tests', () => {
 
       await recipeUI.handleFormSubmit(mockEvent);
 
-      expect(mockRepository.create).toHaveBeenCalledWith(testRecipe);
+      expect(mockRecipeApi.create).toHaveBeenCalledWith(testRecipe);
       expect(recipeUI.modal.hide).toHaveBeenCalled();
     });
   });
@@ -133,23 +134,25 @@ describe('RecipeUI Repository Integration Tests', () => {
   describe('Confirmation logic', () => {
     test('should call handleDeleteRecipe when user confirms', async () => {
       global.confirm = jest.fn().mockReturnValue(true);
-      recipeUI.handleDeleteRecipe = jest.fn().mockResolvedValue();
+      const handleDelete = jest.spyOn(recipeUI, 'handleDeleteRecipe').mockResolvedValue(true);
 
-      await recipeUI.showDeleteConfirmation('test-recipe', 'Test Recipe');
+      await expect(recipeUI.showDeleteConfirmation('test-recipe', 'Test Recipe', 'revision')).resolves.toBe(true);
 
       expect(global.confirm).toHaveBeenCalledWith(
         expect.stringContaining('Are you sure you want to delete the recipe "Test Recipe"?')
       );
-      expect(recipeUI.handleDeleteRecipe).toHaveBeenCalledWith('test-recipe');
+      expect(handleDelete).toHaveBeenCalledWith('test-recipe', 'revision');
+      handleDelete.mockRestore();
     });
 
     test('should not delete when user cancels', async () => {
       global.confirm = jest.fn().mockReturnValue(false);
-      recipeUI.handleDeleteRecipe = jest.fn();
+      const handleDelete = jest.spyOn(recipeUI, 'handleDeleteRecipe');
 
-      await recipeUI.showDeleteConfirmation('test-recipe', 'Test Recipe');
+      await expect(recipeUI.showDeleteConfirmation('test-recipe', 'Test Recipe')).resolves.toBe(false);
 
-      expect(recipeUI.handleDeleteRecipe).not.toHaveBeenCalled();
+      expect(handleDelete).not.toHaveBeenCalled();
+      handleDelete.mockRestore();
     });
   });
 

@@ -10,17 +10,14 @@ A recipe management web application with iOS Shortcuts integration, built with v
 - **Search**: Filter recipes by name, tags, and ingredients with highlighting
 - **Internationalization**: Czech and English language support
 - **Drag & Drop**: Reorder recipe steps in the editor
-- **Caching**: 5-minute client-side caching for faster loading
 - **Authentication**: Cloudflare Access protects editing
 
 ## Architecture
 
 Three-layer architecture:
 
-1. **RecipeRepository** (`src/repositories/RecipeRepository.js`)
-   - Recipe CRUD operations
-   - Client-side caching (5 minute expiry)
-   - Event emission for UI updates
+1. **Recipe API client** (`src/services/workerEditor.js`)
+   - Loads the current catalog and sends recipe changes to the Worker
 
 2. **Cloudflare Worker** (`worker/index.js`)
    - Public recipe catalog and protected editing API
@@ -35,7 +32,6 @@ Three-layer architecture:
 
 ├── src/
 │   ├── main.js                   # Application entry point
-│   ├── repositories/             # Data access layer
 │   ├── components/               # UI components (RecipeCard, RecipeUI)
 │   ├── services/                 # Business services
 │   ├── utils/                    # Utility functions
@@ -74,21 +70,14 @@ npm run lint:fix      # Fix style issues
 
 ## API Usage
 
-**RecipeRepository:**
+**Editor API client:**
 ```javascript
-const repo = new RecipeRepository();
-const recipes = await repo.getAll();
-const recipe = await repo.get('recipe-id');
-await repo.create(recipeData);
-await repo.update('recipe-id', recipeData);
-await repo.delete('recipe-id');
-```
+import { editorRecipeApi } from './src/services/workerEditor.js';
 
-**Events:**
-```javascript
-repo.on('recipesUpdated', (recipes) => {
-  // Handle recipe list changes
-});
+const recipes = await editorRecipeApi.getAll();
+await editorRecipeApi.create(recipeData);
+await editorRecipeApi.update('recipe-id', recipeData);
+await editorRecipeApi.delete('recipe-id', { revision });
 ```
 
 ## Testing
@@ -96,15 +85,10 @@ repo.on('recipesUpdated', (recipes) => {
 The test suite covers:
 - Unit tests for utilities and services
 - Integration tests for component interactions
-- Repository caching and event system
+- Catalog refresh after recipe changes
 - Form validation and error handling
 
 ## Development Features
-
-**Caching:**
-- 5-minute client-side cache
-- Automatic cache invalidation
-- Debug tools: `recipeUI.showCacheStatus()`
 
 **Internationalization:**
 - Language files in `src/i18n/locales/`
