@@ -12,17 +12,17 @@ class RecipeUI {
     this.isEditing = false;
     this.editingRecipe = null;
     this.modal = null;
-    this.repository = null;
+    this.recipeApi = null;
     this.draggedElement = null; // Track currently dragged element
   }
 
   /**
    * Initialize the recipe UI
    */
-  async initialize(repository, refreshRecipeList) {
-    this.repository = repository;
+  async initialize(recipeApi, refreshRecipeList) {
+    this.recipeApi = recipeApi;
     this.refreshRecipeList = refreshRecipeList;
-    console.log('🚀 Initializing RecipeUI with RecipeRepository...');
+    console.log('🚀 Initializing RecipeUI...');
     try {
       // Load and inject the modal template
       console.log('📄 Loading modal template...');
@@ -117,7 +117,7 @@ class RecipeUI {
       // Setup edit button handlers
       this.setupEditHandlers();
       
-      console.log('✅ RecipeUI initialized successfully with RecipeRepository');
+      console.log('✅ RecipeUI initialized successfully');
     } catch (error) {
       console.error('❌ Failed to initialize RecipeUI:', error);
       throw error;
@@ -230,7 +230,7 @@ class RecipeUI {
     try {
       console.log('🗑️ Deleting recipe:', recipeId);
       
-      await this.repository.delete(recipeId, { revision });
+      await this.recipeApi.delete(recipeId, { revision });
     } catch (error) {
       console.error('❌ Failed to delete recipe:', error);
       this.showErrorMessage(t('operations.deleteFailed', { error: error.message }));
@@ -243,7 +243,7 @@ class RecipeUI {
   async toggleArchive(recipe) {
     const archived = recipe.metadata?.archived !== true;
     try {
-      await this.repository.update(getRecipeId(recipe), {
+      await this.recipeApi.update(getRecipeId(recipe), {
         ...recipe,
         metadata: { ...recipe.metadata, archived }
       });
@@ -278,12 +278,12 @@ class RecipeUI {
         console.log('📄 Updated data:', formData);
         
         // Update the recipe using the original recipe ID, not the current name
-        await this.repository.update(getRecipeId(this.editingRecipe), formData);
+        await this.recipeApi.update(getRecipeId(this.editingRecipe), formData);
       } else {
         console.log(t('operations.creating'));
         console.log('📄 Recipe data:', formData);
         
-        await this.repository.create(formData);
+        await this.recipeApi.create(formData);
       }
       await this.refreshRecipeList();
       this.modal.hide();
@@ -1051,5 +1051,5 @@ class RecipeUI {
   }
 }
 
-// Create and export singleton instance (will be initialized with repository from main.js)
+// Create the shared recipe editor instance.
 export const recipeUI = new RecipeUI();

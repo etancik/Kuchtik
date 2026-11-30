@@ -1,12 +1,11 @@
 /**
- * Refactored Main application entry point using RecipeRepository
+ * Main application entry point
  */
 
-import RecipeRepository from './repositories/RecipeRepository.js';
 import { renderRecipeCard } from './components/RecipeCard.js';
 import { getRecipeId, collectIngredientsGroupedByRecipe, searchRecipesWithHighlighting } from './utils/recipeUtils.js';
 import { recipeUI } from './components/RecipeUI.js';
-import { editorMode, initializeWorkerSession, signInToWorker, workerRecipeAdapter, publicWorkerRecipeAdapter } from './services/workerEditor.js';
+import { editorMode, initializeWorkerSession, signInToWorker, editorRecipeApi, publicRecipeApi } from './services/workerEditor.js';
 import { ingredientsExportService } from './services/ingredientsExport.js';
 import { i18n, t } from './i18n/i18n.js';
 import { handleFullscreenNavigation, initializeFullscreenFromUrl } from './services/fullscreenRecipe.js';
@@ -17,7 +16,7 @@ let catalogRequest = 0;
 
 // Application state
 const state = {
-  repository: null,
+  recipeApi: publicRecipeApi,
   recipes: [],
   filteredRecipes: [], // Store filtered results
   currentSearchQuery: '',
@@ -59,7 +58,7 @@ function sortRecipesByDate(recipes) {
  * Initialize the application
  */
 async function initializeApp() {
-  console.log('🚀 Initializing main application with RecipeRepository...');
+  console.log('🚀 Initializing main application...');
   
   // Initialize i18n system first
   try {
@@ -73,15 +72,12 @@ async function initializeApp() {
     console.error('❌ Failed to initialize i18n:', error);
   }
   
-  // Initialize RecipeRepository
   try {
     workerSession = await initializeWorkerSession();
-    state.repository = new RecipeRepository(editorMode ? workerRecipeAdapter : publicWorkerRecipeAdapter);
+    state.recipeApi = editorMode ? editorRecipeApi : publicRecipeApi;
     updateAuthStatus();
-    
-    console.log('✅ RecipeRepository initialized');
   } catch (error) {
-    console.error('❌ Failed to initialize RecipeRepository:', error);
+    console.error('❌ Failed to initialize the Worker session:', error);
   }
 
   // Get DOM elements
@@ -95,9 +91,9 @@ async function initializeApp() {
     return;
   }
   
-  // Load and render recipes using repository
+  // Load and render recipes
   try {
-    console.log('🔄 Loading recipes from repository...');
+    console.log('🔄 Loading recipes from the Worker...');
     
     // Initialize skeleton card service
     await skeletonCardService.init();
@@ -108,7 +104,7 @@ async function initializeApp() {
       skeletonCardService.showSkeletons(state.recipeListElement, estimatedCount);
     }
     
-    const recipes = await state.repository.getAll();
+    const recipes = await state.recipeApi.getAll();
     
     // Hide skeletons and render real recipes
     if (state.recipeListElement) {
@@ -129,7 +125,7 @@ async function initializeApp() {
 
   // Initialize Recipe UI
   try {
-    await recipeUI.initialize(state.repository, refreshRecipeList);
+    await recipeUI.initialize(state.recipeApi, refreshRecipeList);
     recipeUI.updateTagSuggestions(state.recipes);
     console.log('✅ RecipeUI initialized');
   } catch (error) {
@@ -304,7 +300,7 @@ function setupLanguageSwitcher() {
 async function refreshRecipeList() {
   const request = ++catalogRequest;
   try {
-    const recipes = await state.repository.getAll();
+    const recipes = await state.recipeApi.getAll();
     if (request !== catalogRequest) return;
     state.recipes = sortRecipesByDate(recipes);
     recipeUI.updateTagSuggestions(state.recipes);
@@ -406,7 +402,7 @@ function renderRecipes(recipes) {
 
 async function toggleFavorite(recipe) {
   try {
-    await state.repository.update(getRecipeId(recipe), {
+    await state.recipeApi.update(getRecipeId(recipe), {
       ...recipe,
       metadata: { ...recipe.metadata, favorite: recipe.metadata?.favorite !== true }
     });

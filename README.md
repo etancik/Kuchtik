@@ -16,9 +16,8 @@ A recipe management web application with iOS Shortcuts integration, built with v
 
 Three-layer architecture:
 
-1. **RecipeRepository** (`src/repositories/RecipeRepository.js`)
-   - Recipe CRUD operations
-   - Loads the current catalog from the Worker on each request
+1. **Recipe API client** (`src/services/workerEditor.js`)
+   - Loads the current catalog and sends recipe changes to the Worker
 
 2. **Cloudflare Worker** (`worker/index.js`)
    - Public recipe catalog and protected editing API
@@ -33,7 +32,6 @@ Three-layer architecture:
 
 ├── src/
 │   ├── main.js                   # Application entry point
-│   ├── repositories/             # Data access layer
 │   ├── components/               # UI components (RecipeCard, RecipeUI)
 │   ├── services/                 # Business services
 │   ├── utils/                    # Utility functions
@@ -72,13 +70,14 @@ npm run lint:fix      # Fix style issues
 
 ## API Usage
 
-**RecipeRepository:**
+**Editor API client:**
 ```javascript
-const repo = new RecipeRepository(workerRecipeAdapter);
-const recipes = await repo.getAll();
-await repo.create(recipeData);
-await repo.update('recipe-id', recipeData);
-await repo.delete('recipe-id', { revision });
+import { editorRecipeApi } from './src/services/workerEditor.js';
+
+const recipes = await editorRecipeApi.getAll();
+await editorRecipeApi.create(recipeData);
+await editorRecipeApi.update('recipe-id', recipeData);
+await editorRecipeApi.delete('recipe-id', { revision });
 ```
 
 ## Testing
